@@ -23,12 +23,15 @@ namespace MixCargoController
                     int segPathId = __instance.beltPool[beltId].segPathId;
                     if (RuntimeData.infos[__instance.factory.planetId].ContainsKey(segPathId))
                     {
-                        if(RuntimeData.infos[__instance.factory.planetId][segPathId].cargoCount.ContainsKey(__result))
+                        if (RuntimeData.infos[__instance.factory.planetId][segPathId].enabled)
                         {
-                            var obj = RuntimeData.infos[__instance.factory.planetId][segPathId];
-                            lock (obj)
+                            if (RuntimeData.infos[__instance.factory.planetId][segPathId].cargoCount.ContainsKey(__result))
                             {
-                                RuntimeData.infos[__instance.factory.planetId][segPathId].cargoCount[__result]--;
+                                var obj = RuntimeData.infos[__instance.factory.planetId][segPathId];
+                                lock (obj)
+                                {
+                                    RuntimeData.infos[__instance.factory.planetId][segPathId].cargoCount[__result]--;
+                                }
                             }
                         }
                     }
