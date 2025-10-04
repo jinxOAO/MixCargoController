@@ -483,7 +483,6 @@ namespace MixCargoController
         [HarmonyPatch(typeof(CargoTraffic), "CargoPathsGameTickSync")]
         public static bool CargoPathsGameTickSyncPrefix(ref CargoTraffic __instance)
         {
-            PerformanceMonitor.BeginSample(ECpuWorkEntry.Belt);
             for (int i = 1; i < __instance.pathCursor; i++)
             {
                 if (__instance.pathPool[i] != null && __instance.pathPool[i].id == i)
@@ -494,33 +493,86 @@ namespace MixCargoController
                         __instance.pathPool[i].CargoPathUpdateMCC(__instance.planet.id);
                 }
             }
-            PerformanceMonitor.EndSample(ECpuWorkEntry.Belt);
             return false;
         }
 
-
         [HarmonyPrefix]
-        [HarmonyPatch(typeof(CargoTraffic), "CargoPathsGameTickAsync")]
-        public static bool CargoPathsGameTickAsyncPrefix(ref CargoTraffic __instance, int _usedThreadCnt, int _curThreadIdx, int _minimumMissionCnt)
+        [HarmonyPatch(typeof(GameLogic), "_cargo_path_parallel")]
+        public static bool Cargo_path_parallel_prefix(ref GameLogic __instance, int threadOrdinal, int workBatchSize, int extraProtectedSize, int maxRedispatchChance)
         {
-            int num;
-            int num2;
-            if (WorkerThreadExecutor.CalculateMissionIndex(1, __instance.pathCursor - 1, _usedThreadCnt, _curThreadIdx, _minimumMissionCnt, out num, out num2))
+            ScatterTaskContext cargoPath = __instance.threadController.gameThreadContext.cargoPath;
+            ref ScatterThreadContext ptr = ref cargoPath.threadContexts[threadOrdinal];
+            int num = maxRedispatchChance;
+            bool flag = ptr.workCount > 0;
+            while (flag)
             {
-                for (int i = num; i < num2; i++)
+                DeepProfiler.BeginSample(DPEntry.Belt, threadOrdinal, -1L);
+                flag = false;
+                ptr.occupy.Enter();
+                ptr.batchCurrent = ptr.batchBegin;
+                bool flag2 = ptr.batchCurrent <= ptr.batchEnd;
+                ptr.occupy.Exit();
+                while (flag2)
                 {
-                    if (__instance.pathPool[i] != null && __instance.pathPool[i].id == i)
+                    int batchCurrent = ptr.batchCurrent;
+                    PlanetFactory planetFactory = __instance.factories[(batchCurrent + cargoPath.batchOffset) % __instance.factoryCount];
+                    CargoPath[] pathPool = planetFactory.cargoTraffic.pathPool;
+                    int pathCursor = planetFactory.cargoTraffic.pathCursor;
+                    ptr.occupy.Enter();
+                    int num2 = (batchCurrent == ptr.batchBegin) ? ptr.idBegin : 1;
+                    int num3 = (batchCurrent == ptr.batchEnd) ? ptr.idEnd : pathCursor;
+                    if (batchCurrent > ptr.batchEnd)
                     {
-                        if (__instance.pathPool[i].outputPath == null || __instance.pathPool[i].outputPath.id == i) // 没有输出口的带子不考虑计数问题，环路（输出是自己）也不考虑
-                            __instance.pathPool[i].Update();
-                        else
-                            __instance.pathPool[i].CargoPathUpdateMCC(__instance.planet.id);
+                        num3 = 0;
+                        Debug.LogError("Sync Error: fidx > tc.batchEnd (1)");
                     }
+                    ptr.idCurrent = num2;
+                    bool flag3 = num2 < num3;
+                    ptr.occupy.Exit();
+                    while (flag3)
+                    {
+                        int idCurrent = ptr.idCurrent;
+                        int i;
+                        for (i = 0; i < workBatchSize; i++)
+                        {
+                            int num4 = idCurrent + i;
+                            if (num4 >= num3)
+                            {
+                                break;
+                            }
+                            CargoPath cargoPath2 = pathPool[num4];
+                            if (cargoPath2 != null && cargoPath2.id == num4)
+                            {
+                                // cargoPath2.Update(); // 原方法
+                                // -------------------------更改begin
+                                if (cargoPath2.outputPath == null || cargoPath2.outputPath.id == cargoPath2.id) // 没有输出口的带子不考虑计数问题，环路（输出是自己）也不考虑
+                                    cargoPath2.Update();
+                                else
+                                    cargoPath2.CargoPathUpdateMCC(planetFactory.planet.id);
+                                // -------------------------更改end
+                            }
+                        }
+                        ptr.occupy.Enter();
+                        ptr.idCurrent += i;
+                        ptr.ordinalCurrent += i;
+                        num3 = ((batchCurrent == ptr.batchEnd) ? ptr.idEnd : pathCursor);
+                        flag3 = (ptr.idCurrent < num3);
+                        ptr.occupy.Exit();
+                    }
+                    ptr.occupy.Enter();
+                    ptr.batchCurrent++;
+                    flag2 = (ptr.batchCurrent <= ptr.batchEnd);
+                    ptr.occupy.Exit();
+                }
+                DeepProfiler.EndSample(threadOrdinal, (long)ptr.originalWorkCount);
+                if (num != 0)
+                {
+                    num--;
+                    flag = cargoPath.Redispatch(threadOrdinal, workBatchSize, extraProtectedSize);
                 }
             }
             return false;
         }
-
 
         /// <summary>
         /// 传送带直接接入另一条传送带的计数逻辑，

@@ -61,7 +61,7 @@ namespace MixCargoController
             }
             iconObj.GetComponent<UIButton>().tips.tipTitle = "MCC设置物品标题";
             iconObj.GetComponent<UIButton>().tips.tipText = "MCC设置物品说明";
-            iconObj.GetComponent<UIButton>().tips.width = 226;
+            iconObj.GetComponent<UIButton>().tips.width = 248;
             icon = iconObj.GetComponent<Image>();
 
             GameObject infoTextObj = iconObj.transform.Find("icon-tag-label").gameObject;
@@ -90,12 +90,15 @@ namespace MixCargoController
             ratioInputObj.GetComponent<RectTransform>().pivot = new Vector2(0, 0.5f);
             ratioInputObj.GetComponent<RectTransform>().anchoredPosition3D = new Vector3(60, 0, 0);
             ratioInputObj.GetComponent<InputField>().characterLimit = 5;
-            ratioInputObj.GetComponent<InputField>().transition = Selectable.Transition.None; // 要不然鼠标不在上面时颜色会很浅，刚打开容易找不到，不够明显
-            ratioInputObj.GetComponent<Image>().color = new Color(0, 0, 0, 0.5f);
+            ratioInputObj.GetComponent<InputField>().transition = Selectable.Transition.ColorTint; // 如果是ColorTint则鼠标不在上面时颜色会很浅，刚打开容易找不到，不够明显，但是会有鼠标悬停/选中的高亮提示。如果是None则没有悬停颜色变化。
+            ratioInputObj.GetComponent<Image>().color = new Color(0.5613f, 0.8248f, 1f, 0.48f);
             ratioInputObj.transform.Find("value-text").GetComponent<Text>().color = Color.white;
             ratioInputObj.transform.Find("value-text").GetComponent<Text>().fontSize = 14;
             ratioInputObj.GetComponent<InputField>().onEndEdit.RemoveAllListeners();
             ratioInputObj.GetComponent<InputField>().onEndEdit.AddListener((x) => SaveThisSetting());
+            ratioInputObj.GetComponent<UIButton>().tips.tipTitle = "";
+            ratioInputObj.GetComponent<UIButton>().tips.tipText = "";
+            //ratioInputObj.GetComponent<UIButton>().tips.width = 145;
             ratioInputObj.SetActive(false);
             ratioInputObj.SetActive(true);
             valueInput = ratioInputObj.GetComponent<InputField>();
