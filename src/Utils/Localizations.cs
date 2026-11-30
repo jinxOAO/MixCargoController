@@ -19,7 +19,8 @@ namespace MixCargoController
             LocalizationModule.RegisterTranslation("MCC重复物品提示", "Cannot select duplicate items", "不能选择重复的物品", "Cannot select duplicate items");
             LocalizationModule.RegisterTranslation("MCC混带设置", "Mix-Cargo Setting", "混带控制", "Mix-Cargo Setting");
             LocalizationModule.RegisterTranslation("MCC填满传送带线路", "Fill path", "填满线路", "Fill path");
-            LocalizationModule.RegisterTranslation("MCC填满传送带线路说明", "Click this button, all cargos' limit will be scaled according to the current ratio, so that the total limit of all cargos will fill the capacity of the entire belt path as much as possible.\nIf you modified the path length or cargo settings, you may need to click the button again to reclaculate the settings.", "点击此按钮，所有货物数量限制将按照当前比例缩放，使得所有货物限制的总和尽可能填满整条线路的容量。\n若你修改了线路长度或货物设置，可能需要点击按钮来重新计算数值。", "Click this button, all cargos' limit will be scaled according to the current ratio, so that the total limit of all cargos will fill the capacity of the entire belt path as much as possible.\nIf you modified the path length or cargo settings, you may need to click the button again to reclaculate the settings.");
+            LocalizationModule.RegisterTranslation("MCC填满传送带线路说明", "If the list is empty, populates it with all items and counts currently on this belt.\nOtherwise, scales all cargos' limits according to the current ratio (or splits evenly if all are 0) to fill the belt path capacity.", "如果列表为空，则自动将当前传送带上的所有物品及数量填入列表。\n否则，所有货物数量限制将按照当前比例缩放（若全为0则平均分配），以尽可能填满整条线路的容量。", "If the list is empty, populates it with all items and counts currently on this belt.\nOtherwise, scales all cargos' limits according to the current ratio (or splits evenly if all are 0) to fill the belt path capacity.");
+            LocalizationModule.RegisterTranslation("MCC空传送带提示", "No items on belt or in list", "传送带和列表中均无物品", "No items on belt or in list");
         }
     }
 }
