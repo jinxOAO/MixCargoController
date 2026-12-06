@@ -1,5 +1,6 @@
 ﻿using HarmonyLib;
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
@@ -43,6 +44,27 @@ namespace MixCargoController
                 scrollViewGroup.GetComponent<Image>().color = new Color(0.038f, 0.049f, 0.066f, 0.285f);
                 scrollViewGroup.GetComponent<RectTransform>().anchoredPosition3D = new Vector3(185, -83);
                 scrollViewGroup.GetComponent<RectTransform>().sizeDelta = new Vector2(150, 170);
+                // Remove extra children injected by other mods (e.g. BlueprintSearch) into Blueprint Browser/view-group
+                for (int i = scrollViewGroup.transform.childCount - 1; i >= 0; i--)
+                {
+                    Transform child = scrollViewGroup.transform.GetChild(i);
+                    if (child.name != "Scroll View")
+                    {
+                        GameObject.DestroyImmediate(child.gameObject);
+                    }
+                }
+                Transform scrollViewTransform = scrollViewGroup.transform.Find("Scroll View");
+                if (scrollViewTransform != null)
+                {
+                    RectTransform svRect = scrollViewTransform.GetComponent<RectTransform>();
+                    if (svRect != null)
+                    {
+                        svRect.anchorMin = Vector2.zero;
+                        svRect.anchorMax = Vector2.one;
+                        svRect.offsetMin = Vector2.zero;
+                        svRect.offsetMax = Vector2.zero;
+                    }
+                }
                 settingContentsObj = scrollViewGroup.transform.Find("Scroll View/Viewport/Content").gameObject;
                 while (settingContentsObj.transform.childCount > 0) // 移除所有子对象
                 {
@@ -307,8 +329,59 @@ namespace MixCargoController
             }
         }
 
+        private static Dictionary<int, int> ScanBeltItems(UIBeltWindow window, int pathId)
+        {
+            Dictionary<int, int> counts = new Dictionary<int, int>();
+            if (window?.traffic?.pathPool == null || pathId <= 0 || pathId >= window.traffic.pathPool.Length)
+                return counts;
+
+            CargoPath path = window.traffic.pathPool[pathId];
+            if (path == null || path.bufferLength <= 5 || path.buffer == null)
+                return counts;
+
+            int bufferLength = path.bufferLength;
+            byte[] obj2 = path.buffer;
+            Cargo[] cargoPool = window.traffic.container?.cargoPool;
+            if (cargoPool == null)
+                return counts;
+
+            lock (obj2)
+            {
+                for (int i = 0; i < bufferLength; i++)
+                {
+                    int num = i + 5;
+                    if (num >= 0 && num < bufferLength)
+                    {
+                        int num2 = (int)obj2[num];
+                        if (num2 == 246)
+                        {
+                            int num3 = num + (250 - num2);
+                            if (num3 + 4 < bufferLength)
+                            {
+                                int cargoId = (int)(obj2[num3 + 1] - 1 + (obj2[num3 + 2] - 1) * 100) + (int)(obj2[num3 + 3] - 1) * 10000 + (int)(obj2[num3 + 4] - 1) * 1000000;
+                                if (cargoId > 0 && cargoId < cargoPool.Length)
+                                {
+                                    int itemId = cargoPool[cargoId].item;
+                                    if (itemId > 0)
+                                    {
+                                        if (counts.ContainsKey(itemId))
+                                            counts[itemId]++;
+                                        else
+                                            counts[itemId] = 1;
+                                    }
+                                }
+                            }
+                            i += 9;
+                        }
+                    }
+                }
+            }
+            return counts;
+        }
+
         /// <summary>
-        /// 按照当前比例修改限制值，以尽可能填满传送带（但不超出）
+        /// 如果列表为空，则自动扫描传送带上的物品和数量并加入列表；
+        /// 否则按照当前比例修改限制值（若总和为0则平均分配），以尽可能填满传送带（但不超出）
         /// </summary>
         public static void FillTheBeltPath()
         {
@@ -317,26 +390,81 @@ namespace MixCargoController
             {
                 int planetId = window.traffic.factory.planetId;
                 int pathId = GetCurCargoPathId(window);
+                if (planetId <= 0 || pathId <= 0 || window.traffic.pathPool == null || pathId >= window.traffic.pathPool.Length)
+                    return;
+
                 int cargoCapacity = window.traffic.pathPool[pathId].cargoCapacity;
                 int cargoMaxCount = cargoCapacity / 10;
-                if (RuntimeData.HasRules(planetId, pathId))
+
+                BeltCargoInfo info = null;
+                if (RuntimeData.infos.ContainsKey(planetId) && RuntimeData.infos[planetId].ContainsKey(pathId))
                 {
-                    int total = 0;
-                    BeltCargoInfo info = RuntimeData.infos[planetId][pathId];
-                    List<int> items = new List<int>();
+                    info = RuntimeData.infos[planetId][pathId];
+                }
+
+                // Case 1: No items configured yet -> scan current belt and populate items + counts
+                if (info == null || info.cargoLimit.Count == 0)
+                {
+                    Dictionary<int, int> beltItems = ScanBeltItems(window, pathId);
+                    if (beltItems.Count == 0)
+                    {
+                        UIRealtimeTip.Popup("MCC空传送带提示".Translate());
+                        return;
+                    }
+
+                    if (!RuntimeData.infos.ContainsKey(planetId))
+                    {
+                        RuntimeData.infos.AddOrUpdate(planetId, new ConcurrentDictionary<int, BeltCargoInfo>(), (x, y) => new ConcurrentDictionary<int, BeltCargoInfo>());
+                    }
+                    if (!RuntimeData.infos[planetId].ContainsKey(pathId))
+                    {
+                        RuntimeData.infos[planetId].AddOrUpdate(pathId, new BeltCargoInfo(), (x, y) => new BeltCargoInfo());
+                    }
+                    info = RuntimeData.infos[planetId][pathId];
+
+                    foreach (var pair in beltItems)
+                    {
+                        info.AddOrUpdateLimit(pair.Key, pair.Value);
+                    }
+                    RefreshAll(window);
+                    return;
+                }
+
+                // Case 2: Items already in list -> scale proportionally (or split evenly if all 0)
+                int total = 0;
+                List<int> items = new List<int>();
+                lock (info.cargoLimit)
+                {
                     foreach (var pair in info.cargoLimit)
                     {
                         items.Add(pair.Key);
                         total += pair.Value;
                     }
-                    if (total != 0)
+                }
+
+                if (items.Count > 0)
+                {
+                    if (total == 0)
                     {
-                        foreach (var item in items)
+                        int perItem = cargoMaxCount / items.Count;
+                        for (int idx = 0; idx < items.Count; idx++)
                         {
-                            info.cargoLimit[item] = (int)(info.cargoLimit[item] * 1.0 / total * cargoMaxCount);
+                            int limit = perItem > 0 ? perItem : (idx < cargoMaxCount ? 1 : 0);
+                            info.AddOrUpdateLimit(items[idx], limit);
                         }
-                        RefreshAll(window);
                     }
+                    else
+                    {
+                        lock (info.cargoLimit)
+                        {
+                            foreach (var item in items)
+                            {
+                                info.cargoLimit[item] = (int)(info.cargoLimit[item] * 1.0 / total * cargoMaxCount);
+                            }
+                        }
+                        info.RefreshItemLimit();
+                    }
+                    RefreshAll(window);
                 }
             }
         }
